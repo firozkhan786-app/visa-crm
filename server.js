@@ -1,3 +1,7 @@
+const User = require("./models/User");
+const studentRoutes = require("./src/routes/studentRoutes");
+const session = require("express-session");
+const Company = require("./models/Company");
 console.log("NEW VERSION - FINAL");
 
 require("dotenv").config();
@@ -9,95 +13,86 @@ const Student = require("./models/Student");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const PASSWORD = "1234";
 
-// Middleware
-app.use(cors());
+// ================= MIDDLEWARE =================
+
+// ================= MIDDLEWARE =================
+
+app.use(cors({
+  origin: true,
+  credentials: true
+}));
+
 app.use(express.json());
 app.use(express.static("public"));
 
-// ================= MONGODB CONNECTION =================
+app.use(session({
+  secret: "supersecretkey",
+  resave: false,
+  saveUninitialized: false
+}));
+
+// ✅ ROUTES AFTER SESSION
+app.use("/api/students", studentRoutes);
+// ================= MONGODB =================
 
 if (!process.env.MONGO_URI) {
-  console.log("❌ MONGO_URI not found in .env file");
+  console.log("❌ MONGO_URI not found");
   process.exit(1);
 }
 
 mongoose.connect(process.env.MONGO_URI)
-  .then(() => {
-    console.log("✅ MongoDB Connected Successfully");
-  })
-  .catch((err) => {
-    console.log("❌ MongoDB Connection Error:");
-    console.log(err);
-  });
-
-// Optional: Extra connection listeners
-mongoose.connection.on("connected", () => {
-  console.log("📡 Mongoose connected to DB");
-});
-
-mongoose.connection.on("error", (err) => {
-  console.log("🚨 Mongoose error:", err);
-});
+  .then(() => console.log("✅ MongoDB Connected"))
+  .catch(err => console.log("❌ MongoDB Error:", err));
 
 // ================= LOGIN =================
+app.post("/login", async (req, res) => {
 
-app.post("/login", (req, res) => {
-  if (req.body.password === PASSWORD) {
-    res.json({ success: true });
-  } else {
-    res.json({ success: false });
+  const { email, password } = req.body;
+
+  const user = await User.findOne({ email, password });
+
+  if (!user) {
+    return res.json({ success: false });
   }
+
+  // Session me ye store hoga
+  req.session.userId = user._id;
+  req.session.companyId = user.companyId;
+  req.session.role = user.role;
+
+  res.json({ success: true });
 });
 
-// ================= GET STUDENTS =================
 
-app.get("/students", async (req, res) => {
-  try {
-    const students = await Student.find();
-    res.json(students);
-  } catch (err) {
-    res.status(500).send("Error fetching students");
+// ================= CREATE ADMIN =================
+app.get("/create-admin", async (req, res) => {
+
+  const company = await Company.findOne();
+
+  if (!company) {
+    return res.send("No company found");
   }
-});
 
-// ================= ADD STUDENT =================
+  const existing = await User.findOne({ email: company.email });
 
-app.post("/students", async (req, res) => {
-  try {
-    const newStudent = new Student(req.body);
-    await newStudent.save();
-    res.json(newStudent);
-  } catch (err) {
-    res.status(500).send("Error saving student");
+  if (existing) {
+    return res.send("Admin already exists");
   }
-});
 
-// ================= DELETE STUDENT =================
+  await User.create({
+    name: "Admin",
+    email: company.email,
+    password: company.password,
+    role: "admin",
+    companyId: company._id
+  });
 
-app.delete("/students/:id", async (req, res) => {
-  try {
-    await Student.findByIdAndDelete(req.params.id);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).send("Error deleting student");
-  }
-});
-
-// ================= UPDATE STUDENT =================
-
-app.put("/students/:id", async (req, res) => {
-  try {
-    await Student.findByIdAndUpdate(req.params.id, req.body);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).send("Error updating student");
-  }
+  res.send("Admin user created");
 });
 
 // ================= START SERVER =================
-
 app.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
 });
+

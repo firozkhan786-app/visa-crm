@@ -1,43 +1,59 @@
+
 const mongoose = require("mongoose");
 
 const studentSchema = new mongoose.Schema({
 
-  name: { type: String, required: true },
-  phone: String,
-  country: String,
+  name:String,
 
-  totalFees: {
-    type: Number,
-    default: 0
+  phone:{
+    type:String,
+    unique:true
   },
 
-  status: {
-    type: String,
-    enum: [
-      "New Lead",
-      "Contacted",
-      "Documents Pending",
-      "Applied",
-      "Visa Approved",
-      "Rejected"
-    ],
-    default: "New Lead"
+  country:String,
+
+  stage:{
+    type:String,
+    default:"New Lead"
   },
 
-  followUpDate: Date,   // ✅ ADD THIS
+  riskScore:{
+    type:String,
+    default:"Low"
+  },
 
-  notes: String,
+  totalFees:Number,
 
-  payments: [
+  followUpDate:Date,
+
+  notes:String,
+
+  payments:[
     {
-      amount: Number,
-      date: {
-        type: Date,
-        default: Date.now
-      }
+      amount:Number,
+      date:Date
     }
-  ]
+  ],
 
-}, { timestamps: true });
+  documents:[
+    {
+      name:String,
+      fileUrl:String
+    }
+  ],
 
-module.exports = mongoose.model("Student", studentSchema);
+  counselor:{
+    type:mongoose.Schema.Types.ObjectId,
+    ref:"User"
+  },
+
+  companyId:{
+    type:mongoose.Schema.Types.ObjectId,
+    ref:"Company"
+  }
+
+},{
+  timestamps:true
+});
+
+module.exports = mongoose.model("Student",studentSchema);

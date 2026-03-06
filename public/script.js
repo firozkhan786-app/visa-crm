@@ -1,14 +1,17 @@
 let students = [];
 let studentsChart, countryChart, incomeChart;
+let selectedStudentIndex = null;
 
-// LOGIN
+// ================= LOGIN =================
 function login(){
-    const pass=document.getElementById("pass").value;
+    const email = document.getElementById("email").value;
+    const password = document.getElementById("pass").value;
 
     fetch("/login",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({password:pass})
+        credentials:"include",
+        body:JSON.stringify({email, password})
     })
     .then(res=>res.json())
     .then(data=>{
@@ -17,98 +20,100 @@ function login(){
             document.getElementById("app").style.display="block";
             loadStudents();
         }else{
-            alert("Wrong password");
+            alert("Wrong email or password");
         }
     });
 }
 
-// LOAD STUDENTS
-function loadStudents(){
-    fetch("/students")
-    .then(res=>res.json())
-    .then(data=>{
-        students=data;
-        renderList();
-    });
+// ================= LOAD STUDENTS =================
+async function loadStudents(){
+    const res = await fetch("/api/students",{credentials:"include"});
+    students = await res.json();
+    renderList();
 }
 
-// ADD STUDENT
-function addStudent(){
+// ================= ADD STUDENT =================
+async function addStudent(){
 
-    const student={
-        name:document.getElementById("name").value || "No Name",
-        phone:document.getElementById("phone").value || "",
-        country:document.getElementById("country").value || "",
-        totalFees:Number(document.getElementById("fees").value || 0),
-        status:document.getElementById("status").value || "New Lead",
-        followUpDate: document.getElementById("followUp").value || null,
-        notes:document.getElementById("notes").value || ""
-    };
+   const student={
+    name:document.getElementById("name").value || "No Name",
+    phone:document.getElementById("phone").value || "",
+    country:document.getElementById("country").value || "",
+    totalFees:Number(document.getElementById("fees").value || 0),
+    stage:document.getElementById("status").value || "New Lead",
+    followUpDate: document.getElementById("followUp").value || null,
+    notes:document.getElementById("notes").value || ""
+};
 
-    fetch("/students",{
+    const res = await fetch("/api/students",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
+        credentials:"include",
         body:JSON.stringify(student)
-    })
-    .then(res=>res.json())
-    .then(()=>{
-        clearForm();
-        loadStudents();
     });
+
+    const data = await res.json();
+
+    if(!res.ok){
+        alert(data.error);
+        return;
+    }
+
+    clearForm();
+    await loadStudents();
+}
+// ================= DELETE =================
+function deleteStudent(id){
+    fetch("/api/students/"+id,{
+        method:"DELETE",
+        credentials:"include"
+    }).then(()=>loadStudents());
 }
 
-// ADD PAYMENT
+// ================= OPEN PAYMENT MODAL =================
 function addPayment(index){
+    selectedStudentIndex = index;
+    document.getElementById("paymentAmount").value = "";
+    document.getElementById("paymentDate").value = "";
+    document.getElementById("paymentModal").style.display = "flex";
+}
 
-    const amount = prompt("Enter payment amount:");
-    if(!amount || isNaN(amount)) return;
+// ================= CLOSE MODAL =================
+function closePaymentModal(){
+    document.getElementById("paymentModal").style.display = "none";
+}
 
-    const student = students[index];
+// ================= SAVE PAYMENT =================
+function savePayment(){
 
-    if(!student.payments){
-        student.payments=[];
+    const amount = document.getElementById("paymentAmount").value;
+    const date = document.getElementById("paymentDate").value;
+
+    if(!amount || !date){
+        alert("Please enter amount and date");
+        return;
     }
+
+    const student = students[selectedStudentIndex];
+    student.payments = student.payments || [];
 
     student.payments.push({
         amount:Number(amount),
-        date:new Date().toISOString()
+        date:new Date(date)
     });
 
-    fetch("/students/"+student._id,{
+    fetch("/api/students/"+student._id,{
         method:"PUT",
         headers:{"Content-Type":"application/json"},
+        credentials:"include",
         body:JSON.stringify(student)
     }).then(()=>{
+        closePaymentModal();
         loadStudents();
     });
 }
 
-// RENDER CARDS
-function renderCards(){
-
-    const box=document.getElementById("cards");
-
-    let total=students.length;
-    let revenue=0;
-    let totalDue=0;
-
-    students.forEach(s=>{
-
-        const totalPaid = (s.payments || []).reduce((sum,p)=>sum+Number(p.amount||0),0);
-        const due = Math.max(0, Number(s.totalFees||0) - totalPaid);
-
-        revenue+=totalPaid;
-        totalDue+=due;
-    });
-
-    box.innerHTML=`
-    <div class="card">Total<br><b>${total}</b></div>
-    <div class="card">Revenue<br><b>₹${revenue}</b></div>
-    <div class="card">Total Due<br><b>₹${totalDue}</b></div>
-    `;
-}
-
-// RENDER LIST
+// ================= RENDER =================
 function renderList(){
 
     const ul=document.getElementById("list");
@@ -127,6 +132,7 @@ function renderList(){
         if(text.includes(searchText)){
 
             const li=document.createElement("li");
+
             let paymentHistoryHTML = "";
 
             if(s.payments && s.payments.length > 0){
@@ -146,17 +152,24 @@ function renderList(){
                 <b>${s.name}</b><br>
                 📞 ${s.phone}<br>
                 🌍 ${s.country}<br>
-                📆 Follow Up: ${s.followUpDate ? new Date(s.followUpDate).toLocaleDateString() : "Not Set"}<br>
+               📊 Stage:
+<select onchange="changeStage('${s._id}', this.value)">
+<option ${s.stage==="New Lead"?"selected":""}>New Lead</option>
+<option ${s.stage==="Documents"?"selected":""}>Documents</option>
+<option ${s.stage==="Applied"?"selected":""}>Applied</option>
+<option ${s.stage==="Interview"?"selected":""}>Interview</option>
+<option ${s.stage==="Approved"?"selected":""}>Approved</option>
+<option ${s.stage==="Rejected"?"selected":""}>Rejected</option>
+<option ${s.stage==="Visa Granted"?"selected":""}>Visa Granted</option>
+</select><br>
                 💰 Total: ₹${s.totalFees || 0}<br>
                 💵 Paid: ₹${totalPaid}<br>
                 💸 Due: ₹${due}<br>
 
-                <button onclick="addPayment(${i})">Add Payment</button><br>
-                <button class="whatsapp" onclick="sendWhatsApp('${s.phone}','${s.name}')">WhatsApp</button><br>
+                <button onclick="addPayment(${i})">Add Payment</button>
+                <button onclick="deleteStudent('${s._id}')">Delete</button><br>
 
                 ${paymentHistoryHTML}
-                🗒 ${s.notes || ""}<br>
-                📅 ${s.createdAt ? new Date(s.createdAt).toLocaleDateString() : ""}
             </div>
             `;
 
@@ -169,8 +182,33 @@ function renderList(){
     drawIncomeChart();
 }
 
-// STUDENT CHART
+// ================= CARDS =================
+function renderCards(){
+
+    const box=document.getElementById("cards");
+
+    let total=students.length;
+    let revenue=0;
+    let totalDue=0;
+
+    students.forEach(s=>{
+        const totalPaid = (s.payments || []).reduce((sum,p)=>sum+Number(p.amount||0),0);
+        const due = Math.max(0, Number(s.totalFees||0) - totalPaid);
+        revenue+=totalPaid;
+        totalDue+=due;
+    });
+
+    box.innerHTML=`
+    <div class="card">Total<br><b>${total}</b></div>
+    <div class="card">Revenue<br><b>₹${revenue}</b></div>
+    <div class="card">Total Due<br><b>₹${totalDue}</b></div>
+    `;
+}
+
+// ================= CHARTS =================
 function drawCharts(){
+
+    if(studentsChart) studentsChart.destroy();
 
     const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
     let stu=new Array(12).fill(0);
@@ -181,8 +219,6 @@ function drawCharts(){
         stu[m]++;
     });
 
-    if(studentsChart) studentsChart.destroy();
-
     studentsChart=new Chart(document.getElementById("studentsChart"),{
         type:"bar",
         data:{labels:months,datasets:[{label:"Students",data:stu}]},
@@ -190,8 +226,9 @@ function drawCharts(){
     });
 }
 
-// COUNTRY CHART
 function drawCountryChart(){
+
+    if(countryChart) countryChart.destroy();
 
     const map={};
 
@@ -200,77 +237,35 @@ function drawCountryChart(){
         map[s.country]=(map[s.country]||0)+1;
     });
 
-    const labels=Object.keys(map);
-    const data=Object.values(map);
-
-    if(countryChart) countryChart.destroy();
-
     countryChart=new Chart(document.getElementById("countryChart"),{
         type:"doughnut",
-        data:{labels:labels,datasets:[{data:data}]},
+        data:{labels:Object.keys(map),datasets:[{data:Object.values(map)}]},
         options:{responsive:true,maintainAspectRatio:false}
     });
 }
 
-// INCOME CHART
 function drawIncomeChart(){
+
+    if(incomeChart) incomeChart.destroy();
 
     const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
     let income=new Array(12).fill(0);
 
     students.forEach(s=>{
         if(!s.createdAt) return;
-
         const m=new Date(s.createdAt).getMonth();
         const totalPaid = (s.payments || []).reduce((sum,p)=>sum+Number(p.amount||0),0);
-
         income[m]+=totalPaid;
     });
 
-    if(incomeChart) incomeChart.destroy();
-
     incomeChart=new Chart(document.getElementById("incomeChart"),{
         type:"line",
-        data:{
-            labels:months,
-            datasets:[{
-                label:"Monthly Income",
-                data:income,
-                fill:false,
-                tension:0.3
-            }]
-        },
-        options:{
-            responsive:true,
-            maintainAspectRatio:false
-        }
+        data:{labels:months,datasets:[{label:"Monthly Income",data:income}]},
+        options:{responsive:true,maintainAspectRatio:false}
     });
 }
 
-// WHATSAPP FUNCTION
-function sendWhatsApp(phone,name){
-
-    if(!phone){
-        alert("Phone number not available");
-        return;
-    }
-
-    phone = phone.replace(/\s+/g, '');
-
-    let message = `Hello ${name},
-
-This is a follow-up regarding your study abroad process.
-
-Please contact us.
-
-Student CRM`;
-
-    let url = `https://wa.me/91${phone}?text=${encodeURIComponent(message)}`;
-
-    window.open(url, "_blank");
-}
-
-// CLEAR FORM
+// ================= CLEAR =================
 function clearForm(){
     document.getElementById("name").value="";
     document.getElementById("phone").value="";
@@ -279,16 +274,13 @@ function clearForm(){
     document.getElementById("notes").value="";
     document.getElementById("followUp").value="";
 }
+function changeStage(id,newStage){
 
-// EXPORT CSV
-function exportCSV(){
-    let csv="Name,Phone,Country,TotalFees\n";
-    students.forEach(s=>{
-        csv+=`${s.name},${s.phone},${s.country},${s.totalFees}\n`;
-    });
-    const blob=new Blob([csv],{type:"text/csv"});
-    const a=document.createElement("a");
-    a.href=URL.createObjectURL(blob);
-    a.download="students.csv";
-    a.click();
+    fetch("/api/students/"+id,{
+        method:"PUT",
+        headers:{"Content-Type":"application/json"},
+        credentials:"include",
+        body:JSON.stringify({stage:newStage})
+    }).then(()=>loadStudents());
+
 }
